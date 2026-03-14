@@ -5,28 +5,24 @@
 
 ## 🚀 Quick Setup (Developer Mode)
 
-### 1. Add Your API Keys
+### 1. Add Your API Keys ⭐
 
-Open `api/apiService.js` and replace the placeholder keys at the top:
+See **[API_KEYS_SETUP.md](API_KEYS_SETUP.md)** for complete step-by-step instructions!
 
-```js
-const API_KEYS = {
-  GOOGLE_SAFE_BROWSING: "YOUR_GOOGLE_SAFE_BROWSING_API_KEY",
-  VIRUSTOTAL:           "YOUR_VIRUSTOTAL_API_KEY",
-  IPQUALITYSCORE:       "YOUR_IPQUALITYSCORE_API_KEY",
-  GEMINI:               "YOUR_GEMINI_API_KEY",
-};
-```
+**Quick version:**
+- Open `config.js`
+- Copy your API key from each service below
+- Paste into the corresponding field
 
-#### Where to get them:
-| API | Link | Cost |
-|-----|------|------|
-| Google Safe Browsing | [console.cloud.google.com](https://console.cloud.google.com) | Free |
-| VirusTotal | [virustotal.com/gui/join-us](https://www.virustotal.com/gui/join-us) | Free (500 req/day) |
-| IPQualityScore | [ipqualityscore.com](https://www.ipqualityscore.com) | Free (5000 req/mo) |
-| Google Gemini | [aistudio.google.com](https://aistudio.google.com) | Free tier |
+#### Where to get FREE API keys (2-5 minutes each):
+| API | Step-by-Step Link | Free Tier |
+|-----|-------------------|-----------|
+| **Google Gemini** ✨ REQUIRED | [2-min setup guide](API_KEYS_SETUP.md#step-1-get-google-gemini-api-key-required-for-ai-explanations) | Unlimited |
+| Google Safe Browsing | [console.cloud.google.com](https://console.cloud.google.com) | 10k/day |
+| IPQualityScore | [ipqualityscore.com](https://www.ipqualityscore.com/create-account) | 5000/month |
+| VirusTotal (optional) | [virustotal.com](https://www.virustotal.com/gui/join-us) | 500/day |
 
-Also update `BACKEND_URL` in `api/apiService.js` to point to your deployed FastAPI backend.
+**💡 Tip:** Works fine with just Gemini key. Other keys add extra detection layers.
 
 ---
 

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ScamDefy - Options</title>
+    <link rel="stylesheet" href="ui/style.css" />
+    <style>
+        body { padding: 40px; max-width: 600px; margin: 0 auto; background-color: var(--bg-primary, #111827); color: var(--text-primary, #f3f4f6); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        .container { background-color: var(--bg-secondary, #1f2937); border-radius: 8px; padding: 24px; border: 1px solid var(--border-color, #374151); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.4); }
+        h1 { margin-top: 0; font-size: 24px; display: flex; align-items: center; gap: 8px; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 6px; font-weight: 500; font-size: 14px; }
+        input[type="text"], input[type="password"] { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color, #374151); background-color: var(--bg-tertiary, #111827); color: white; box-sizing: border-box; font-family: monospace; }
+        input:focus { outline: none; border-color: #60a5fa; box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.2); }
+        button { background-color: var(--safe, #22c55e); color: white; border: none; padding: 12px 20px; border-radius: 6px; font-weight: 600; font-size: 14px; cursor: pointer; transition: background-color 0.2s; width: 100%; }
+        button:hover { background-color: #16a34a; }
+        button:disabled { opacity: 0.7; cursor: not-allowed; }
+        .hint { font-size: 12px; color: var(--text-muted, #9ca3af); margin-top: 6px; }
+        .hint a { color: #60a5fa; text-decoration: none; }
+        .hint a:hover { text-decoration: underline; }
+        .status { margin-top: 16px; padding: 12px; border-radius: 6px; display: none; text-align: center; font-weight: 500; }
+        .status.success { background-color: rgba(34, 197, 94, 0.1); color: #4ade80; display: block; border: 1px solid rgba(34,197,94,0.2); }
+        .status.error { background-color: rgba(239, 68, 68, 0.1); color: #f87171; display: block; border: 1px solid rgba(239,68,68,0.2); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1><span style="font-size: 28px;">🛡️</span> ScamDefy Configuration</h1>
+        <p style="color: var(--text-muted, #9ca3af); margin-bottom: 30px; font-size: 14px; line-height: 1.5;">
+            Configure your free API keys below to unlock AI protection and advanced scanning capabilities. Keys are stored securely in your browser storage.
+        </p>
+
+        <form id="optionsForm">
+            <div class="form-group">
+                <label for="geminiKey">Google Gemini API Key (Required for AI features)</label>
+                <input type="password" id="geminiKey" placeholder="AIzaSy..." />
+                <div class="hint">Gets AI explanations. <a href="https://aistudio.google.com/app/apikey" target="_blank">Get free key (Takes 1 min)</a></div>
+            </div>
+
+            <div class="form-group">
+                <label for="safeBrowsingKey">Google Safe Browsing API Key (Highly Recommended)</label>
+                <input type="password" id="safeBrowsingKey" placeholder="AIzaSy..." />
+                <div class="hint">Enhances phishing detection. <a href="https://console.cloud.google.com" target="_blank">Get free key (10k req/day)</a></div>
+            </div>
+
+            <div class="form-group">
+                <label for="ipqsKey">IPQualityScore API Key (Domain Reputation)</label>
+                <input type="password" id="ipqsKey" placeholder="Z5eXe0..." />
+                <div class="hint">Identifies malicious patterns. <a href="https://www.ipqualityscore.com/create-account" target="_blank">Get free key (5k req/month)</a></div>
+            </div>
+
+            <div class="form-group">
+                <label for="vtKey">VirusTotal API Key (Multi-engine scan)</label>
+                <input type="password" id="vtKey" placeholder="a1b77b..." />
+                <div class="hint">Checks 70+ antiviruses. <a href="https://www.virustotal.com/gui/join-us" target="_blank">Get free key (500 req/day)</a></div>
+            </div>
+
+            <button type="submit" id="saveBtn">Save Configuration</button>
+            <div id="statusMessage" class="status"></div>
+        </form>
+    </div>
+    <script src="options.js"></script>
+</body>
+</html>

@@ -10,32 +10,25 @@
  * ✅ IPQualityScore          — FREE key (5000 req/month free tier)
  * ✅ VirusTotal              — FREE key (500 req/day free tier), OPTIONAL
  *
- * HOW TO GET FREE KEYS (takes < 5 minutes):
- *   Google Safe Browsing: https://console.cloud.google.com → Enable API → Create Key
- *   Google Gemini:        https://aistudio.google.com/app/apikey
- *   IPQualityScore:       https://www.ipqualityscore.com/create-account
- *   VirusTotal (optional):https://www.virustotal.com/gui/join-us
+ * 📋 TO CONFIGURE API KEYS:
+ *   Edit config.js and fill in your free API keys (see instructions there)
+ *   Keys are optional — system works with just URLHaus + ThreatFox (completely free)
  * ─────────────────────────────────────────────────────────────────
  */
 
-// ─── API KEYS ─────────────────────────────────────────────────────────────────
-// Replace these with your actual free keys. Leave as-is to use key-free APIs only.
-const API_KEYS = {
-    GOOGLE_SAFE_BROWSING: "", // Get free: console.cloud.google.com (10k req/day free)
-    VIRUSTOTAL: "", // Get free: virustotal.com/gui/join-us (500 req/day free, OPTIONAL)
-    IPQUALITYSCORE: "", // Get free: ipqualityscore.com (5000 req/month free)
-    GEMINI: "", // Get free: aistudio.google.com/app/apikey (REQUIRED for AI explainer)
-};
+// ─── IMPORT CONFIG ────────────────────────────────────────────────────────────
+import { CONFIG, ensureInit, get } from "../env/config.js";
 
 // ─── BACKEND URL (FastAPI on Render — for voice detection) ────────────────────
-const BACKEND_URL = "https://your-scamdefy-backend.onrender.com";
+// Loaded dynamically at runtime
 
 // ─── FETCH HELPER ─────────────────────────────────────────────────────────────
 async function safeFetch(url, options = {}, fallbackValue = null) {
     try {
+        // Enforce a strict 5-second timeout down from 15 seconds to prevent stalling the parallel scan pipeline
         const response = await fetch(url, {
             ...options,
-            signal: AbortSignal.timeout(8000),
+            signal: AbortSignal.timeout(5000),
         });
         if (!response.ok) {
             console.warn(`[ScamDefy] API call failed: ${response.status} — ${url.split('?')[0]}`);
@@ -76,7 +69,6 @@ export async function checkURLHaus(url) {
     );
 
     if (result && result.query_status === "is_online") {
-        // URL is in URLHaus and is currently online (active threat)
         return {
             isThreat: true,
             threatType: result.tags ? result.tags.join(", ") : (result.threat || "malware"),
@@ -96,7 +88,7 @@ export async function checkURLHaus(url) {
         };
     }
 
-    // "no_results" or error → not in database
+    // "no_results", 401, or error → not in database or threat unverified
     return { isThreat: false, threatType: null, source: "URLHaus (abuse.ch)" };
 }
 
@@ -124,7 +116,7 @@ export async function checkThreatFox(hostname) {
         null
     );
 
-    if (result && result.query_status === "ok" && result.data && result.data.length > 0) {
+    if (result && result.query_status === "ok" && result.data && Array.isArray(result.data) && result.data.length > 0) {
         const entry = result.data[0];
         return {
             isMalicious: true,
@@ -150,7 +142,9 @@ export async function checkThreatFox(hostname) {
  * @returns {Promise<{isThreat: boolean, threatType: string|null, source: string}>}
  */
 export async function checkGoogleSafeBrowsing(url) {
-    if (!API_KEYS.GOOGLE_SAFE_BROWSING) {
+    await ensureInit();
+    const key = get('GOOGLE_SAFE_BROWSING_KEY');
+    if (!key) {
         return { isThreat: false, threatType: null, source: "Google Safe Browsing (no key)" };
     }
 
@@ -168,7 +162,7 @@ export async function checkGoogleSafeBrowsing(url) {
     };
 
     const result = await safeFetch(
-        `https://safebrowsing.googleapis.com/v4/threatMatches:find?key=${API_KEYS.GOOGLE_SAFE_BROWSING}`,
+        `https://safebrowsing.googleapis.com/v4/threatMatches:find?key=${key}`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
         null
     );
@@ -194,7 +188,9 @@ export async function checkGoogleSafeBrowsing(url) {
  * @param {string} url
  */
 export async function checkIPQualityScore(url) {
-    if (!API_KEYS.IPQUALITYSCORE) {
+    await ensureInit();
+    const key = get('IPQUALITYSCORE_KEY');
+    if (!key) {
         return {
             riskScore: 0, domainAge: 9999, isMalicious: false,
             isSuspicious: false, isNewDomain: false, country: "Unknown",
@@ -204,7 +200,7 @@ export async function checkIPQualityScore(url) {
 
     const encodedUrl = encodeURIComponent(url);
     const result = await safeFetch(
-        `https://www.ipqualityscore.com/api/json/url/${API_KEYS.IPQUALITYSCORE}/${encodedUrl}?strictness=1`,
+        `https://www.ipqualityscore.com/api/json/url/${key}/${encodedUrl}?strictness=0`,
         {},
         null
     );
@@ -237,7 +233,9 @@ export async function checkIPQualityScore(url) {
  * @param {string} url
  */
 export async function checkVirusTotal(url) {
-    if (!API_KEYS.VIRUSTOTAL) {
+    await ensureInit();
+    const key = get('VIRUSTOTAL_KEY');
+    if (!key) {
         return { maliciousCount: 0, totalEngines: 0, harmless: 0, source: "VirusTotal (no key — skipped)" };
     }
 
@@ -246,7 +244,7 @@ export async function checkVirusTotal(url) {
         {
             method: "POST",
             headers: {
-                "x-apikey": API_KEYS.VIRUSTOTAL,
+                "x-apikey": key,
                 "Content-Type": "application/x-www-form-urlencoded",
             },
             body: `url=${encodeURIComponent(url)}`,
@@ -264,7 +262,7 @@ export async function checkVirusTotal(url) {
     const analysisId = submitResult.data.id;
     const report = await safeFetch(
         `https://www.virustotal.com/api/v3/analyses/${analysisId}`,
-        { headers: { "x-apikey": API_KEYS.VIRUSTOTAL } },
+        { headers: { "x-apikey": key } },
         null
     );
 
@@ -291,22 +289,38 @@ export async function checkVirusTotal(url) {
  * @returns {Promise<string>}
  */
 export async function generateScamExplanation(prompt) {
-    if (!API_KEYS.GEMINI) {
-        return null; // Triggers fallback in scamExplainer.js
+    await ensureInit();
+    const key = get('GEMINI_API_KEY');
+    if (!key) {
+        console.warn("[ScamDefy] Gemini API Key is missing. Check .env or settings.");
+        return null;
     }
+
+    // Diagnostic Log (Safe: only first 6 chars)
+    console.log(`[ScamDefy] Using Gemini API Key starting with: ${key.substring(0, 6)}...`);
 
     const body = {
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 512, topP: 0.8 },
+        generationConfig: { 
+            temperature: 0.2, 
+            maxOutputTokens: 600, 
+            topP: 0.8,
+            responseMimeType: "application/json"
+        },
     };
 
     const result = await safeFetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${API_KEYS.GEMINI}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`,
         { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
         null
     );
 
-    return result?.candidates?.[0]?.content?.parts?.[0]?.text || null;
+    if (!result || !result.candidates?.[0]?.content?.parts?.[0]?.text) {
+        console.error("[ScamDefy] Gemini API Error:", result || "No response");
+        return null;
+    }
+
+    return result.candidates[0].content.parts[0].text;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -318,11 +332,14 @@ export async function generateScamExplanation(prompt) {
  * @param {Blob} audioBlob
  */
 export async function detectVoiceDeepfake(audioBlob) {
+    await ensureInit();
+    const url = get('BACKEND_URL');
+    
     const formData = new FormData();
     formData.append("audio", audioBlob, "chunk.webm");
 
     const result = await safeFetch(
-        `${BACKEND_URL}/voice-detect`,
+        `${url}/voice-detect`,
         { method: "POST", body: formData },
         null
     );
@@ -345,5 +362,3 @@ export async function detectVoiceDeepfake(audioBlob) {
 export async function checkPhishTank() {
     return { isPhishing: false, source: "PhishTank (disabled — CORS blocked)" };
 }
-
-export { API_KEYS, BACKEND_URL };

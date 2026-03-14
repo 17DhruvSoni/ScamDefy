@@ -10,16 +10,19 @@
  */
 
 import { scanURL } from './modules/urlDetection.js';
-import { analyzePhishing } from './modules/phishingDetection.js';
+import { analyzePhishing, isWhitelisted } from './modules/phishingDetection.js';
 import { checkVirusTotal } from './api/apiService.js';
 import { calculateRiskScore, RISK_LEVELS } from './utils/riskScorer.js';
 import { explainScam } from './modules/scamExplainer.js';
 import { logThreat } from './utils/logger.js';
+import { ensureInit, hasAPIKey, resetConfig } from './env/config.js';
+
+console.log('[ScamDefy] 🛡️ Background service worker initialized');
 
 // ─── STATE ─────────────────────────────────────────────────────────────────────
 // Track recently scanned URLs to avoid re-scanning on every minor navigation
 const recentlyScanned = new Map(); // url -> {result, timestamp}
-const SCAN_CACHE_MS = 30 * 1000; // 30 seconds de-duplication
+const SCAN_CACHE_MS = 2000; // 2 seconds de-duplication to prevent double-firings without aggressive stale caching
 
 // URLs to skip scanning (extension pages, local pages, etc.)
 const SKIP_PATTERNS = [
@@ -71,7 +74,7 @@ function buildWarningPageURL(originalUrl, threatInfo) {
 function sendNotification(title, message, notifId = `scamdefy_${Date.now()}`) {
     chrome.notifications.create(notifId, {
         type: 'basic',
-        iconUrl: 'icons/icon48.svg',
+        iconUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
         title,
         message,
         priority: 2,
@@ -88,45 +91,74 @@ function sendNotification(title, message, notifId = `scamdefy_${Date.now()}`) {
  * @returns {Promise<object>} — full threat analysis result
  */
 async function runFullScan(url, contentSignals = {}) {
+    console.log('[ScamDefy] 🔍 Starting full scan for:', url);
+    
     // Check cache first
     const cached = recentlyScanned.get(url);
     if (cached && (Date.now() - cached.timestamp) < SCAN_CACHE_MS) {
+        console.log('[ScamDefy] ✓ Using cached result for:', url);
         return cached.result;
     }
-
-    console.log('[ScamDefy] Scanning URL:', url);
 
     try {
         let hostname = null;
         try { hostname = new URL(url).hostname; } catch { /* skip */ }
+        console.log('[ScamDefy] 📍 Hostname:', hostname);
+
+        // ── Fast-Path for Trusted Domains (Zero API Cost) ──
+        if (hostname && isWhitelisted(hostname)) {
+            console.log('[ScamDefy] ✅ Domain is in trusted whitelist:', hostname);
+            const safeResult = {
+                url,
+                hostname,
+                shouldAlert: false,
+                riskLevel: RISK_LEVELS.LOW,
+                riskResult: { score: 0, reasons: [], riskLevel: RISK_LEVELS.LOW },
+                scamExplanation: null,
+            };
+            recentlyScanned.set(url, { result: safeResult, timestamp: Date.now() });
+            return safeResult;
+        }
 
         // ── Run all detection modules in parallel ──
-        const [urlResult, vtResult] = await Promise.all([
+        console.log('[ScamDefy] 🔄 Running detection modules...');
+        const [urlResult, vtResult, phishingResult] = await Promise.all([
             scanURL(url),
             checkVirusTotal(url),
+            analyzePhishing({
+                url,
+                hostname,
+                formData: contentSignals.formData || {},
+                pageHTML: contentSignals.pageHTML || '',
+            })
         ]);
-
-        // ── Phishing analysis (uses IPQS, requires hostname) ──
-        const phishingResult = await analyzePhishing({
-            url,
-            hostname,
-            formData: contentSignals.formData || {},
-            pageHTML: contentSignals.pageHTML || '',
-        });
+        
+        console.log('[ScamDefy] ✓ URL detection complete:', urlResult);
+        console.log('[ScamDefy] ✓ VirusTotal check complete:', vtResult);
+        console.log('[ScamDefy] ✓ Phishing analysis complete:', phishingResult);
 
         // ── Risk scoring ──
-        const riskResult = calculateRiskScore({
+        const signals = {
             urlResult,
             phishingResult,
             ipqsResult: phishingResult.ipqsData || {},
             vtResult,
-        });
+        };
+        console.log('[ScamDefy] 🔍 Signals passed to riskScorer:', JSON.stringify(signals, null, 2));
+
+        const riskResult = calculateRiskScore(signals);
+        
+        console.log('[ScamDefy] 📊 Risk score calculated:', riskResult.score, '/' , '100');
+        console.log('[ScamDefy] 📊 Risk level:', riskResult.riskLevel);
+        console.log('[ScamDefy] 🚨 Should alert:', riskResult.shouldAlert);
+        console.log('[ScamDefy] 📋 Detected reasons:', riskResult.reasons);
 
         let scamExplanation = null;
         let logId = null;
 
         // Only generate AI explanation and log for HIGH/CRITICAL threats
         if (riskResult.shouldAlert) {
+            console.log('[ScamDefy] 🤖 Generating AI explanation...');
             // AI Explanation
             try {
                 scamExplanation = await explainScam({
@@ -136,8 +168,9 @@ async function runFullScan(url, contentSignals = {}) {
                     vtResult,
                     riskResult,
                 });
+                console.log('[ScamDefy] ✓ AI explanation generated:', scamExplanation.scamType);
             } catch (err) {
-                console.warn('[ScamDefy] Scam explanation failed:', err);
+                console.warn('[ScamDefy] ❌ Scam explanation failed:', err);
                 scamExplanation = {
                     scamType: 'Suspicious Website',
                     explanation: 'This website has been flagged as dangerous by multiple security systems.',
@@ -198,11 +231,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (!tab.url || shouldSkipURL(tab.url)) return;
 
     const url = tab.url;
+    console.log('[ScamDefy] 📄 Tab updated (complete):', url);
 
     try {
         const result = await runFullScan(url);
 
         if (result.shouldAlert && result.scamExplanation) {
+            console.log('[ScamDefy] 🚨 THREAT DETECTED! Redirecting to warning page...');
             const { scamExplanation, logId } = result;
 
             // Redirect to warning page
@@ -214,7 +249,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
                 logId,
             });
 
-            chrome.tabs.update(tabId, { url: warningURL });
+            try {
+                await chrome.tabs.update(tabId, { url: warningURL });
+            } catch (err) {
+                console.warn('[ScamDefy] Could not update tab id (it may have been intercepted by Chrome Safe Browsing):', err);
+            }
 
             // ── Build informative notification message ──
             const reasons = result.riskResult?.reasons || scamExplanation.reasons || [];
@@ -226,6 +265,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
                 ? topReasons.map(r => `• ${r}`).join('\n')
                 : 'Multiple threat signals detected.';
 
+            console.log('[ScamDefy] 🔔 Sending notification...');
             sendNotification(
                 `🚨 ${scamExplanation.riskLevel} THREAT — ${scamExplanation.scamType}`,
                 `Risk Score: ${score}/100\n${reasonText}`,
@@ -238,15 +278,20 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
                 CRITICAL: '#a855f7',
                 MEDIUM: '#f59e0b',
             };
-            chrome.action.setBadgeText({ text: '!', tabId });
-            chrome.action.setBadgeBackgroundColor({
-                color: badgeColors[scamExplanation.riskLevel] || '#ef4444',
-                tabId,
-            });
+            try {
+                await chrome.action.setBadgeText({ text: '!', tabId });
+                await chrome.action.setBadgeBackgroundColor({
+                    color: badgeColors[scamExplanation.riskLevel] || '#ef4444',
+                    tabId,
+                });
+            } catch(e) { /* ignore swallowed tab */ }
         } else {
             // Update extension badge for safe pages
-            chrome.action.setBadgeText({ text: '✓', tabId });
-            chrome.action.setBadgeBackgroundColor({ color: '#22c55e', tabId });
+            console.log('[ScamDefy] ✅ Page is safe');
+            try {
+                await chrome.action.setBadgeText({ text: '✓', tabId });
+                await chrome.action.setBadgeBackgroundColor({ color: '#22c55e', tabId });
+            } catch(e) { /* ignore swallowed tab */ }
         }
     } catch (err) {
         console.error('[ScamDefy] Tab scan error:', err);
@@ -257,6 +302,16 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tabId = sender.tab?.id;
+
+    // When user saves new API keys via the Options page
+    if (message.type === 'CONFIG_UPDATED') {
+        console.log('[ScamDefy] 🔄 Config updated — reloading API keys...');
+        resetConfig();
+        ensureInit().then(() => {
+            console.log('[ScamDefy] ✅ Config reloaded successfully.');
+        });
+        sendResponse({ ok: true });
+    }
 
     // Content.js reports suspicious form or link data
     if (message.type === 'CONTENT_SIGNALS') {
@@ -319,4 +374,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 // ─── STARTUP ───────────────────────────────────────────────────────────────────
-console.log('[ScamDefy] Background service worker started. AI protection is active.');
+ensureInit().then(() => {
+    console.log('[ScamDefy] ✅ Background service worker fully initialized and running');
+    console.log('[ScamDefy] 🛡️ AI protection is ACTIVE - monitoring all tabs');
+    console.log('[ScamDefy] 📊 Open DevTools (F12) > Console tab to see detection logs');
+
+    if (!hasAPIKey('GOOGLE_SAFE_BROWSING_KEY')) {
+        console.warn('[ScamDefy] WARNING: GOOGLE_SAFE_BROWSING key missing');
+        console.warn('[ScamDefy] Go to extension options to add missing keys');
+    }
+    if (!hasAPIKey('GEMINI_API_KEY')) {
+        console.warn('[ScamDefy] WARNING: GEMINI key missing');
+        console.warn('[ScamDefy] Go to extension options to add missing keys');
+    }
+});

@@ -56,38 +56,102 @@ function classifyScamType(allSignals) {
 
 // ─── PROMPT BUILDER ────────────────────────────────────────────────────────────
 
-/**
- * Build a structured prompt for Gemini explaining what to explain.
- * @param {object} params
- * @param {string} params.url — the scam URL
- * @param {string} params.scamType — classified scam type
- * @param {string[]} params.reasons — all detected risk reasons
- * @param {string} params.riskLevel — LOW/MEDIUM/HIGH/CRITICAL
- * @param {number} params.score — numeric risk score
- * @returns {string} formatted prompt
- */
-function buildExplanationPrompt({ url, scamType, reasons, riskLevel, score }) {
-    const reasonsList = reasons.map((r, i) => `${i + 1}. ${r}`).join('\n');
+function buildExplanationPrompt({ url, allSignals }) {
+    // Extract available context to feed into the AI
+    const ipqs = allSignals.phishingResult?.ipqsData || {};
+    const ageDays = ipqs.domainAge !== undefined ? ipqs.domainAge : 'unknown';
+    const vtMatches = allSignals.vtResult?.maliciousCount || 0;
+    
+    return `You are ScamDefy, an AI-powered phishing and scam detection engine embedded in a browser extension. You analyze ANY website URL submitted to you — not just a predefined list. You must work universally across all websites, known or unknown.
 
-    return `You are a cybersecurity assistant explaining a threat to a non-technical user.
+CRITICAL RULE: Never hardcode specific domains as "safe" or "unsafe". 
+Evaluate every URL fresh based on signals and patterns, not memory or allowlists.
 
-A website has been flagged as DANGEROUS by ScamDefy's AI security system.
+═══════════════════════════════════════════════
+STEP 1 — DOMAIN DECOMPOSITION
+═══════════════════════════════════════════════
+Given any URL, extract:
+- Full URL
+- Subdomain
+- Registrable domain (THIS is who actually owns the domain)
+- TLD
+- Path
 
-Website URL: ${url}
-Scam Type: ${scamType}
-Risk Level: ${riskLevel} (Score: ${score}/100)
+Always evaluate the REGISTRABLE DOMAIN for ownership signals.
+Subdomains that contain brand names are NOT owned by that brand.
 
-Detected threat signals:
-${reasonsList}
+═══════════════════════════════════════════════
+STEP 2 — DOMAIN AGE SIGNAL
+═══════════════════════════════════════════════
+Calculate age = today's date − registration date (in days).
+Provided Domain Age for this URL: ${ageDays} days
 
-TASK: Write a clear, friendly 3-4 sentence explanation that:
-1. Tells the user what TYPE of scam this is in simple language
-2. Explains the most important 2-3 reasons WHY this site is dangerous  
-3. States what HARM could happen if they proceed (e.g., "your banking password could be stolen")
-4. Ends with a brief safety recommendation
+Scoring:
+  Age < 7 days    → +35 pts | 🔴 CRITICAL | "Newly registered domain"
+  Age 7–30 days   → +20 pts | 🟠 HIGH     | "Very recently registered"
+  Age 31–90 days  → +10 pts | 🟡 MODERATE | "Recently registered"
+  Age > 90 days   → +0 pts  | 🟢 LOW      | "Established domain"
+If unknown, add +10 pts (benefit of doubt removed).
 
-Keep it under 100 words. Use plain language — no jargon. Be firm but not alarmist.
-Do NOT start with "I" or "This website". Start with the scam type.`;
+═══════════════════════════════════════════════
+STEP 3 — LOOKALIKE / BRAND IMPERSONATION SIGNAL
+═══════════════════════════════════════════════
+Apply these UNIVERSAL pattern detections that work for ANY brand:
+
+3a. CHARACTER SUBSTITUTION: e.g. "paypa1.com" (0→o, 1→l/i, etc.) → MATCH
+3b. HOMOGLYPH: Non-ASCII char in a domain → +25 pts | 🔴 CRITICAL
+3c. SUBDOMAIN BRAND ABUSE: <brand>.<anything>.com → +30 pts
+3d. HYPHEN ABUSE IN BRAND CONTEXT: 2+ hyphens with recognizable word → +20 pts
+3e. KEYWORD PATTERN MATCHING: Flag domains with [login, secure, verify, account, update, confirm, banking, wallet, signin, auth, password, unlock, suspended, limited, alert, support, helpdesk, recover, validate, invoice, payment, refund, kyc, otp, aadhaar, pan, reward, prize, won, lucky, claim, free]
+  1 kw → +10 pts | 2 kw → +20 pts | 3+ kw → +35 pts
+3f. TLD SUSPICION: [.xyz, .top, .club, .online, .site, .live, .icu, .tk, .ml, .ga, .cf, .gq, .pro, .pw] → +10 pts each
+3g. EXCESSIVE SUBDOMAIN DEPTH: > 3 subdomains deep → +15 pts
+
+═══════════════════════════════════════════════
+STEP 4 — URL PATH & PARAMETER SIGNALS
+═══════════════════════════════════════════════
+  - /login, /signin, /verify, /auth, /secure, /update, /confirm → +5 pts each
+  - Encoded characters (%XX) in domain portion → +15 pts
+  - Redirects via URL params (url=, redirect=, next=, return=) → +10 pts
+  - Extremely long URLs (>100 chars) → +10 pts
+  - Random-looking subdomains (8+ random chars) → +15 pts
+
+═══════════════════════════════════════════════
+STEP 5 — RISK SCORE CALCULATION
+═══════════════════════════════════════════════
+Sum all points from Steps 2–4. Also consider VirusTotal detections (${vtMatches} engines flagged this).
+
+Final Risk Levels:
+  0–15   → SAFE (Risk Score: Low)
+  16–35  → SUSPICIOUS (Risk Score: Moderate)
+  36–60  → HIGH RISK (Risk Score: High)
+  61+    → CRITICAL (Risk Score: Critical) → Recommend BLOCK
+
+═══════════════════════════════════════════════
+STEP 6 — OUTPUT FORMAT
+═══════════════════════════════════════════════
+Always return in this exact JSON structure:
+{
+  "risk_level": "CRITICAL",
+  "risk_score": 85,
+  "registrable_domain": "actual owner domain",
+  "domain_age_days": ${ageDays},
+  "brand_impersonation": {
+    "detected": true,
+    "target_brand": "brand name or null",
+    "technique": "technique or null"
+  },
+  "signals_triggered": [
+    { "signal": "signal name", "points": 10, "severity": "HIGH" }
+  ],
+  "category": "category string",
+  "recommendation": "BLOCK",
+  "reason_summary": "1-2 sentence human-readable explanation of why this site is a threat and what harm it poses."
+}
+
+URL TO ANALYZE: ${url}
+
+STRICTLY RETURN ONLY VALID JSON WITHOUT MARKDOWN BLOCKS (\`\`\`json).`;
 }
 
 // ─── FALLBACK EXPLANATIONS ─────────────────────────────────────────────────────
@@ -114,51 +178,53 @@ function getFallbackExplanation(scamType) {
 
 // ─── MAIN EXPLAINER FUNCTION ───────────────────────────────────────────────────
 
-/**
- * Generate a full scam explanation from all risk signals.
- *
- * @param {object} allSignals
- * @param {string} allSignals.url
- * @param {object} allSignals.urlResult        — from urlDetection
- * @param {object} allSignals.phishingResult   — from phishingDetection
- * @param {object} allSignals.vtResult         — from VirusTotal
- * @param {object} allSignals.riskResult       — from riskScorer
- *
- * @returns {Promise<{
- *   scamType: string,
- *   explanation: string,
- *   riskLevel: string,
- *   score: number,
- *   reasons: string[],
- *   aiGenerated: boolean
- * }>}
- */
 export async function explainScam(allSignals) {
-    const { url = '', riskResult = {} } = allSignals;
-    const riskLevel = riskResult.riskLevel || 'HIGH';
-    const score = riskResult.score || 50;
-    const reasons = riskResult.reasons || [];
-
-    // Classify the scam type
-    const scamType = classifyScamType(allSignals);
-
-    // Build prompt
-    const prompt = buildExplanationPrompt({ url, scamType, reasons, riskLevel, score });
-
-    let explanation;
+    const { url = '' } = allSignals;
+    
+    // Fallback defaults
+    let scamType = classifyScamType(allSignals);
+    let riskLevel = allSignals.riskResult?.riskLevel || 'HIGH';
+    let score = allSignals.riskResult?.score || 50;
+    let reasons = allSignals.riskResult?.reasons || [];
+    let explanation = getFallbackExplanation(scamType);
     let aiGenerated = false;
 
+    // Build JSON prompt
+    const prompt = buildExplanationPrompt({ url, allSignals });
+
     try {
-        const aiExplanation = await generateScamExplanation(prompt);
-        if (aiExplanation && aiExplanation.trim().length > 20) {
-            explanation = aiExplanation.trim();
+        const aiResponseText = await generateScamExplanation(prompt);
+        if (aiResponseText && aiResponseText.trim().length > 10) {
+            
+            // Clean markdown block wrappers if present
+            let cleanJsonStr = aiResponseText.trim();
+            if (cleanJsonStr.startsWith('```json')) cleanJsonStr = cleanJsonStr.replace(/^```json/, '');
+            if (cleanJsonStr.startsWith('```')) cleanJsonStr = cleanJsonStr.replace(/^```/, '');
+            if (cleanJsonStr.endsWith('```')) cleanJsonStr = cleanJsonStr.replace(/```$/, '');
+            
+            const aiData = JSON.parse(cleanJsonStr.trim());
+            console.log('[ScamDefy] 🤖 AI JSON payload parsed:', aiData);
+
+            // Override deterministic scores with AI scores
+            scamType = aiData.category || scamType;
+            explanation = aiData.reason_summary || explanation;
+            riskLevel = aiData.risk_level || riskLevel;
+            score = aiData.risk_score || score;
             aiGenerated = true;
+
+            // Optional: Map signals into reasons array for UI
+            if (aiData.signals_triggered && Array.isArray(aiData.signals_triggered)) {
+                 reasons = [...new Set([...reasons, ...aiData.signals_triggered.map(s => s.signal)])];
+            }
+            if (aiData.brand_impersonation?.detected) {
+                 reasons.unshift(`Impersonating brand: ${aiData.brand_impersonation.target_brand}`);
+            }
+
         } else {
-            explanation = getFallbackExplanation(scamType);
+            console.warn('[ScamDefy] AI response was empty or too short. Using fallback.');
         }
     } catch (err) {
-        console.warn('[ScamDefy] AI explanation failed, using fallback:', err);
-        explanation = getFallbackExplanation(scamType);
+        console.warn('[ScamDefy] AI explanation parse failed, using fallback:', err);
     }
 
     return {

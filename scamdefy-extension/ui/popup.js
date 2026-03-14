@@ -7,6 +7,8 @@
  * - All data pulled from chrome.storage via logger.js API
  */
 
+import { analyzeMessage } from '../utils/aiScorer.js';
+
 (function () {
     'use strict';
 
@@ -31,6 +33,12 @@
     const statDetected = document.getElementById('statDetected');
     const threatList = document.getElementById('threatList');
     const btnClearHistory = document.getElementById('btnClearHistory');
+    
+    // AI Test UI Config
+    const aiTestInput = document.getElementById('aiTestInput');
+    const btnAiScan = document.getElementById('btnAiScan');
+    const aiTestResult = document.getElementById('aiTestResult');
+    const aiTestDetails = document.getElementById('aiTestDetails');
 
     // ─── HELPERS ──────────────────────────────────────────────────────────────────
 
@@ -153,7 +161,13 @@
             // Show URL
             statusUrl.textContent = truncateURL(url, 38);
 
-            // Skip chrome:// pages
+            // Skip chrome:// pages but catch Chrome Error/Safe Browsing pages
+            if (url.startsWith('chrome-error://') || url.includes('interstitial')) {
+                applyRiskToStatus('CRITICAL', 100);
+                statusValue.textContent = 'Chrome Blocked';
+                return;
+            }
+
             if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:')) {
                 applyRiskToStatus('LOW', 0);
                 statusValue.textContent = 'Browser Page';
@@ -191,6 +205,46 @@
             statDetected.textContent = '0';
         });
     });
+
+    // ─── AI SCORER TEST ───────────────────────────────────────────────────────────
+    
+    if (btnAiScan) {
+        btnAiScan.addEventListener('click', async () => {
+            const text = aiTestInput.value.trim();
+            if (!text) return;
+            
+            btnAiScan.textContent = 'Scanning...';
+            btnAiScan.disabled = true;
+            aiTestResult.textContent = '';
+            aiTestDetails.style.display = 'none';
+            aiTestDetails.textContent = '';
+            
+            try {
+                // Call our brand new AI Scorer logic
+                const result = await analyzeMessage(text);
+                
+                // Colorize outcome
+                const cfg = RISK_CONFIG[result.risk_level] || RISK_CONFIG.LOW;
+                aiTestResult.textContent = `${cfg.emoji} ${result.risk_level} (${result.risk_score} pts)`;
+                aiTestResult.style.color = cfg.color;
+                
+                // Show breakdown details
+                aiTestDetails.style.display = 'block';
+                const flags = result.signals_triggered.map(s => `• ${s.points}pt: ${s.signal}`).join('\n');
+                aiTestDetails.textContent = `Type: ${result.scam_category}\nAction: ${result.recommendation}\n\nFlags Triggered:\n${flags || 'None'}\n\nAlert: ${result.user_alert}`;
+                
+            } catch (err) {
+                aiTestResult.textContent = '❌ Error';
+                aiTestResult.style.color = 'red';
+                aiTestDetails.style.display = 'block';
+                aiTestDetails.textContent = err.message || 'Check connection or API key';
+                console.error(err);
+            } finally {
+                btnAiScan.textContent = 'Scan with AI';
+                btnAiScan.disabled = false;
+            }
+        });
+    }
 
     // ─── INIT ─────────────────────────────────────────────────────────────────────
 

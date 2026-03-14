@@ -77,6 +77,22 @@
             </div>
         </div>
 
+        <!-- ─── TEST AI SCORER ───────────────────────────────────────── -->
+        <div class="section-header" style="margin-top: 15px;">
+            <div class="section-title">
+                <span>🤖</span>
+                Test AI Scorer
+            </div>
+        </div>
+        <div class="ai-test-section" style="padding: 10px 15px;">
+            <textarea id="aiTestInput" placeholder="Paste a suspicious SMS or WhatsApp message here to test..." rows="3" style="width: 100%; border-radius: 6px; padding: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-family: inherit; resize: none;"></textarea>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+                <button id="btnAiScan" style="background: var(--primary); color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600;">Scan with AI</button>
+                <span id="aiTestResult" style="font-size: 12px; font-weight: bold;"></span>
+            </div>
+            <div id="aiTestDetails" style="font-size: 11px; color: var(--text-muted); margin-top: 8px; white-space: pre-wrap; display: none;"></div>
+        </div>
+
         <!-- ─── FOOTER ───────────────────────────────────────────────── -->
         <div class="popup-footer">
             <div class="footer-status">
@@ -88,7 +104,7 @@
 
     </div>
 
-    <script src="popup.js"></script>
+    <script type="module" src="popup.js"></script>
 </body>
 
 </html>

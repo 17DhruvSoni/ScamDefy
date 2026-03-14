@@ -9,7 +9,7 @@
 import { checkIPQualityScore } from '../api/apiService.js';
 
 // ─── KNOWN LEGITIMATE DOMAINS (whitelist) ──────────────────────────────────────
-const WHITELIST = new Set([
+export const WHITELIST = new Set([
     'google.com', 'youtube.com', 'facebook.com', 'twitter.com', 'instagram.com',
     'linkedin.com', 'github.com', 'microsoft.com', 'apple.com', 'amazon.com',
     'paypal.com', 'netflix.com', 'wikipedia.org', 'stackoverflow.com', 'reddit.com',
@@ -22,7 +22,7 @@ const WHITELIST = new Set([
  * @param {string} hostname
  * @returns {boolean}
  */
-function isWhitelisted(hostname) {
+export function isWhitelisted(hostname) {
     if (!hostname) return false;
     const clean = hostname.replace(/^www\./, '');
     return WHITELIST.has(clean);
@@ -60,8 +60,26 @@ export function evaluateFormAction(formAction, pageHostname) {
         const actionHost = actionUrl.hostname.toLowerCase();
         const pageHost = pageHostname.toLowerCase();
 
+        // Whitelist common legitimate cross-domain SSO login providers
+        const SSO_WHITELIST = ['accounts.google.com', 'appleid.apple.com', 'facebook.com', 'microsoftonline.com', 'amazon.com'];
+        if (SSO_WHITELIST.some(sso => actionHost.endsWith(sso))) {
+            return { isSuspicious: false, reason: null };
+        }
+
+        // Check if domains share the same root brand to avoid false positives (e.g. google.com vs myaccount.google.com)
+        const getRootDomain = (host) => {
+            const parts = host.split('.');
+            if (parts.length > 2 && (parts[parts.length-2] === 'co' || parts[parts.length-2] === 'com')) {
+                return parts.slice(-3).join('.');
+            }
+            return parts.slice(-2).join('.');
+        };
+
+        const actionRoot = getRootDomain(actionHost);
+        const pageRoot = getRootDomain(pageHost);
+
         // Form submits to a completely different domain
-        if (actionHost && actionHost !== pageHost && !actionHost.endsWith(`.${pageHost}`)) {
+        if (actionHost && actionHost !== pageHost && !actionHost.endsWith(`.${pageHost}`) && actionRoot !== pageRoot) {
             return {
                 isSuspicious: true,
                 reason: `Form submits to foreign domain: ${actionHost}`,

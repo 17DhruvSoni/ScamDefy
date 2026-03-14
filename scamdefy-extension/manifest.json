@@ -21,6 +21,7 @@
         },
         "default_title": "ScamDefy — AI Scam Protection"
     },
+    "options_page": "options.html",
     "background": {
         "service_worker": "background.js",
         "type": "module"
@@ -54,8 +55,9 @@
         {
             "resources": [
                 "ui/warning.html",
-                "ui/style.css",
-                "icons/*"
+                "ui/warning.js",
+                "icons/*",
+                ".env"
             ],
             "matches": [
                 "<all_urls>"

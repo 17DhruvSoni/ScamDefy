@@ -1,0 +1,28 @@
+# ScamDefy .gitignore
+# Protect sensitive configuration files
+
+# 🔐 API Keys & Config
+config.js
+.env
+.env.local
+.env.*.local
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Build & Dependencies
+node_modules/
+dist/
+build/
+*.log
+npm-debug.log*
+
+# Testing
+coverage/
+.nyc_output/

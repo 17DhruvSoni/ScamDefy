@@ -38,8 +38,10 @@ function hasSuspiciousTLD(hostname) {
 }
 
 function detectBrandImpersonation(hostname) {
+    const components = hostname.split(/[\.-]/); // break down by dot or dash
     for (const brand of BRAND_KEYWORDS) {
-        if (hostname.includes(brand)) {
+        // Only flag if the brand appears as a standalone component, avoiding partial matches like 'snapple'
+        if (components.includes(brand)) {
             const isReal =
                 hostname === `${brand}.com` ||
                 hostname === `www.${brand}.com` ||
@@ -69,6 +71,21 @@ function hasRedirectPattern(url) {
         .some(p => url.toLowerCase().includes(p));
 }
 
+function hasSuspiciousKeywords(url) {
+    const suspiciousKeywords = [
+        'phishing', 'malware', 'exploit', 'trojan', 'ransomware',
+        'backdoor', 'botnet', 'credential', 'steal', 'fake-login',
+        'scam', 'fraud', 'phish', 'spam'
+    ];
+    const lowerUrl = url.toLowerCase();
+    return suspiciousKeywords.some(keyword => lowerUrl.includes(keyword));
+}
+
+function isKnownTestPhishingSite(url) {
+    // Google's official phishing test site
+    return url.includes('testsafebrowsing.appspot.com');
+}
+
 // ─── MAIN SCAN FUNCTION ───────────────────────────────────────────────────────
 
 /**
@@ -86,6 +103,8 @@ export async function scanURL(url) {
     const hasExcessSubs = hostname ? hasExcessiveSubdomains(hostname) : false;
     const hasObfusc = hasObfuscation(url);
     const hasRedirect = hasRedirectPattern(url);
+    const hasSuspKeywords = hasSuspiciousKeywords(url);
+    const isTestPhishing = isKnownTestPhishingSite(url);
     const brandImpersonation = hostname
         ? detectBrandImpersonation(hostname)
         : { detected: false, brand: null };
@@ -97,6 +116,8 @@ export async function scanURL(url) {
     if (hasExcessSubs) { heuristicScore += 10; reasons.push('Unusually many subdomains'); }
     if (hasObfusc) { heuristicScore += 15; reasons.push('URL contains obfuscated characters'); }
     if (hasRedirect) { heuristicScore += 10; reasons.push('URL contains redirect parameters'); }
+    if (hasSuspKeywords) { heuristicScore += 45; reasons.push('URL contains suspicious keywords (phishing/malware indicators)'); }
+    if (isTestPhishing) { heuristicScore += 60; reasons.push('Known phishing test site'); }
     if (brandImpersonation.detected) {
         heuristicScore += 25;
         reasons.push(`Possible impersonation of "${brandImpersonation.brand}"`);

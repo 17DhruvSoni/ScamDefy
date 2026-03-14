@@ -65,21 +65,21 @@ export function calculateRiskScore(signals = {}) {
     const reasons = [];
 
     // 1. URLHaus (abuse.ch) — FREE, no key — replaces PhishTank
-    if (urlResult.urlHaus && urlResult.urlHaus.isThreat) {
+    if (urlResult.urlHaus && urlResult.urlHaus.isThreat === true) {
         totalScore += WEIGHTS.phishTank;
         breakdown.urlHaus = WEIGHTS.phishTank;
         reasons.push(`Listed in URLHaus malware database (${urlResult.urlHaus.threatType || 'malware/phishing'})`);
     }
 
     // 2. ThreatFox (abuse.ch) — FREE, no key — IOC database
-    if (urlResult.threatFox && urlResult.threatFox.isMalicious) {
+    if (urlResult.threatFox && urlResult.threatFox.isMalicious === true) {
         totalScore += 20;
         breakdown.threatFox = 20;
         reasons.push(`Listed in ThreatFox IOC database (${urlResult.threatFox.malwareFamily || 'malware'})`);
     }
 
     // 3. Google Safe Browsing (optional free key — auto-skips if blank)
-    if (urlResult.googleSafeBrowsing && urlResult.googleSafeBrowsing.isThreat) {
+    if (urlResult.googleSafeBrowsing && urlResult.googleSafeBrowsing.isThreat === true) {
         totalScore += WEIGHTS.googleSafeBrowsing;
         breakdown.googleSafeBrowsing = WEIGHTS.googleSafeBrowsing;
         reasons.push(`Flagged by Google Safe Browsing as ${urlResult.googleSafeBrowsing.threatType || "a threat"}`);
@@ -111,25 +111,25 @@ export function calculateRiskScore(signals = {}) {
     }
 
     // 7. IPQualityScore (optional free key — auto-skips if blank)
-    if (ipqsResult.riskScore > 75) {
+    if (ipqsResult.riskScore && ipqsResult.riskScore > 75) {
         totalScore += WEIGHTS.ipqsRiskScore;
         breakdown.ipqsRisk = WEIGHTS.ipqsRiskScore;
         reasons.push(`High risk score (${ipqsResult.riskScore}/100) from IPQualityScore`);
-    } else if (ipqsResult.riskScore > 50) {
+    } else if (ipqsResult.riskScore && ipqsResult.riskScore > 50) {
         totalScore += Math.round(WEIGHTS.ipqsRiskScore / 2);
         breakdown.ipqsRisk = Math.round(WEIGHTS.ipqsRiskScore / 2);
         reasons.push(`Moderate risk score (${ipqsResult.riskScore}/100) from IPQualityScore`);
     }
 
     // 8. IPQS suspicious flag
-    if (ipqsResult.isSuspicious) {
+    if (ipqsResult.isSuspicious === true) {
         totalScore += WEIGHTS.ipqsSuspicious;
         breakdown.ipqsSuspicious = WEIGHTS.ipqsSuspicious;
         reasons.push("Domain flagged as suspicious by IPQualityScore");
     }
 
     // 9. New domain (< 30 days old) — from IPQS or phishing module
-    if (ipqsResult.isNewDomain || phishingResult.domainAgeRisk) {
+    if (ipqsResult.isNewDomain === true || phishingResult.domainAgeRisk === true) {
         totalScore += WEIGHTS.newDomain;
         breakdown.newDomain = WEIGHTS.newDomain;
         const age = ipqsResult.domainAge || phishingResult.domainAgeDays || '?';
@@ -137,7 +137,7 @@ export function calculateRiskScore(signals = {}) {
     }
 
     // 10. Suspicious login form (detected by content.js)
-    if (phishingResult.hasSuspiciousForm) {
+    if (phishingResult.hasSuspiciousForm === true) {
         totalScore += WEIGHTS.suspiciousForm;
         breakdown.suspiciousForm = WEIGHTS.suspiciousForm;
         reasons.push("Login form submits credentials to a foreign/suspicious server");
@@ -151,7 +151,7 @@ export function calculateRiskScore(signals = {}) {
     }
 
     // 12. Invalid SSL
-    if (phishingResult.sslInvalid) {
+    if (phishingResult.sslInvalid === true) {
         totalScore += WEIGHTS.sslInvalid;
         breakdown.sslInvalid = WEIGHTS.sslInvalid;
         reasons.push("Website lacks a valid SSL/HTTPS certificate");
